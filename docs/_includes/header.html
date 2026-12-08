@@ -1,5 +1,8 @@
 <div class="header-container">
   <h1>Shopify Standard Product Taxonomy ({{ page.title }})</h1>
+  {% if site.withdrawn_releases contains page.target %}
+  <p class="withdrawn-banner">Withdrawn. Shopify has not adopted this version.</p>
+  {% endif %}
   <ul class="header-links">
     <li class="header-links__li header-links__li--first-child"><a href="{{ site.baseurl }}/">⬅︎ back to all releases</a></li>
     <li class="header-links__li"><a href="{{ site.baseurl }}/releases/{{ page.target }}">Categories</a></li>
