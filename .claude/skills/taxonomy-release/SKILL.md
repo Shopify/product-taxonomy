@@ -14,7 +14,9 @@ same way. Run commands from `dev/` unless noted.
   `gh release view --json tagName --jq .tagName`, then check for later patch
   tags on the remote with `git ls-remote --tags origin`. Use the latest
   applicable published tag as the changelog base, including patches; a local
-  tag of the same name may point to a different commit.
+  tag of the same name may point to a different commit. A withdrawn release
+  (2026-10 and 2026-11) stays published as a pre-release and is never a base.
+  The script in step 7 skips pre-releases.
 - The release data PR changes only taxonomy data, localizations, mappings and
   the changelog. Do not edit `data/integrations/README.md` or other docs unless
   the release changes what they describe. `VERSION`, `dist/`, the docs and the
@@ -114,9 +116,12 @@ release introduces and note any pre-existing ones in the PR.
 
    ```sh
    git fetch origin main
+   prerelease_tags=$(gh release list --limit 100 --json tagName,isPrerelease \
+     --jq '.[] | select(.isPrerelease) | .tagName')
    last_published_tag=$(git ls-remote --tags --refs origin 'v*' |
      awk -F/ '{print $NF}' |
      grep -E '^v[0-9]{4}-[0-9]{2}(-patch(-[0-9]+)?)?$' |
+     grep -vxF "${prerelease_tags:-none}" |
      sort -V | tail -n 1)
    base_commit=
    git fetch --no-tags origin "refs/tags/${last_published_tag:?no published tag found}" &&
