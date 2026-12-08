@@ -2,11 +2,17 @@
 
 ## 2026-11
 
+> [!WARNING]
+> Withdrawn. Shopify has not adopted this version.
+
 #### 📚 Taxonomy Tree
 
 - Restores the pre-2026-10 values for selected attributes, removing the expanded lists introduced in that release. This keeps attribute selection manageable while we complete further performance and usability validation of the expanded lists.
 
 ## 2026-10
+
+> [!WARNING]
+> Withdrawn. Shopify has not adopted this version.
 
 #### 📚 Taxonomy Tree
 
