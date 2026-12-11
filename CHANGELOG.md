@@ -443,6 +443,27 @@ Expands the taxonomy with 49,686 new categories and 4,101 new base attributes wi
 
 - Distribution files are now published as gzip-compressed GitHub release assets. Download stable files from `https://github.com/Shopify/product-taxonomy/releases/latest/download/<asset>` (or pin a version with `releases/download/v<version>/<asset>`) and main-tracking files from `releases/download/unstable/<asset>`, then decompress (for example `curl -L <url> | gunzip`). Assets are named `<basename>.<locale>.<format>.gz`, with nested paths flattened using dots (for example `categories.en.json.gz`, `integrations.all_mappings.en.json.gz`). The committed `dist/` directory is deprecated and will be removed from `main` on October 31, 2026.
 
+## 2026-08
+
+#### 📚 Taxonomy Tree
+Focused release with no new categories: adds a new sizing attribute across Apparel & Accessories and refines attribute assignments.
+
+##### Apparel & Accessories
+
+- Adds the `Size type` attribute — with values `Big`, `Maternity`, `Petite`, `Plus`, `Regular`, `Tall` and `Other` — to 465 categories across the vertical, describing the cut of a product such as regular, petite, plus, big, tall, or maternity.
+
+#### ⚠️ Disclosures
+Introduces **disclosures** as a new dimension of the taxonomy. Disclosures model legally-required product notices — safety warnings, chemical exposure notices, and similar — that a merchant may need to show for a product in a given jurisdiction, with display preferences for where each notice should surface (product page, cart, checkout). This release includes 8 disclosures across 2 groups:
+
+- **Choking hazards** — `Choking Hazard — Small Parts (US)`, `Choking Hazard — Balloons (US)`, `Choking Hazard — Marbles (US)` and `Choking Hazard — Small Balls (US)`.
+- **Chemical exposures** — `Prop 65 — Cancer (US-CA)`, `Prop 65 — Reproductive Harm (US-CA)`, `Prop 65 — Cancer and Reproductive Harm (US-CA)` and `Prop 65 — Alcohol (US-CA)`.
+
+#### 🔄 Return Reasons
+Refines category-specific return reason assignments across ~200 categories, primarily in Health & Beauty and Electronics — for example adding `Size`, `Incompatible`, `Material`, `Scent` and `Battery life` to categories where they apply. Also adds Hindi (`hi`) localizations for return reasons.
+
+#### 📦 Distribution
+Distribution files are now published as gzip-compressed GitHub release assets. Download stable files from `https://github.com/Shopify/product-taxonomy/releases/latest/download/<asset>` (or pin a version with `releases/download/v<version>/<asset>`) and main-tracking files from `releases/download/unstable/<asset>`, then decompress (for example `curl -L <url> | gunzip`). Assets are named `<basename>.<locale>.<format>.gz`, with nested paths flattened using dots (for example `categories.en.json.gz`, `integrations.all_mappings.en.json.gz`). The committed `dist/` directory is deprecated and will be removed from `main` on October 31, 2026; this release still commits the full locale distribution set (files over GitHub's 100 MiB limit are stored via Git LFS).
+
 ## 2026-05
 
 #### 📚 Taxonomy Tree
