@@ -19,8 +19,11 @@ same way. Run commands from `dev/` unless noted.
   the changelog. Do not edit `data/integrations/README.md` or other docs unless
   the release changes what they describe. `VERSION`, `dist/`, the docs and the
   version badges are updated later by the release command (step 8).
-- Never renumber, reuse or reassign a category, attribute or value ID, including
-  IDs from retired records.
+- Never renumber, reuse or reassign an ID, including IDs from removed records and
+  withdrawn releases. `data/ids/` lists every ID ever published, and its lines are
+  never removed. New records take IDs above it (the `add_*` commands do this);
+  after adding or renaming records by hand, run
+  `bin/product_taxonomy sync_id_ledger`. CI checks all of this.
 - Keep published content unless its removal is intended and disclosed: values,
   the order of custom-sorted values, category assignments and translations of
   records that still exist. When removing an attribute, remove its category
