@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "fileutils"
+require "yaml"
 
 module ProductTaxonomy
   # The permanent record of every ID ever assigned, kept in one TSV file per record type in `data/ids/`.
@@ -11,7 +12,8 @@ module ProductTaxonomy
   class IdLedger
     HEADER = "id\tkey\tintroduced_in"
 
-    # The field that each type of record uses as its key.
+    # The field that each type of record uses as its key. Disclosures use their `public_id`, the stable slug that the
+    # data file promises never to change; they have no friendly ID.
     KEY_FIELDS = {
       "values" => "friendly_id",
       "attributes" => "friendly_id",
@@ -20,6 +22,15 @@ module ProductTaxonomy
       "disclosures" => "public_id",
     }.freeze
     TYPES = KEY_FIELDS.keys.freeze
+
+    # The data file of each type of record, relative to the data directory. Categories are split across the files in
+    # `categories/`.
+    DATA_FILES = {
+      "values" => "values.yml",
+      "attributes" => "attributes.yml",
+      "return_reasons" => "return_reasons.yml",
+      "disclosures" => "disclosures.yml",
+    }.freeze
 
     INTEGER_ID_FORMAT = /\A[1-9]\d*\z/
     CATEGORY_ID_FORMAT = /\A[a-z]{2}(-\d+)*\z/
@@ -37,7 +48,48 @@ module ProductTaxonomy
 
       # @param type [String] One of {TYPES}.
       # @return [String] The path of the type's ledger file.
-      def path(type) = File.join(directory, "#{type}.tsv")
+      def path(type, directory: self.directory) = File.join(directory, "#{type}.tsv")
+
+      # @return [String] The contents of the VERSION file, which new ledger lines record as their `introduced_in`.
+      def current_version = File.read(File.expand_path("../VERSION", ProductTaxonomy.data_path)).strip
+
+      # Read a type's ledger file. Data without a ledger reads as an empty ledger.
+      #
+      # @param type [String] One of {TYPES}.
+      # @param directory [String] The directory that holds the ledger files.
+      # @return [IdLedger]
+      # @raise [ParseError] If the file is not a well-formed ledger.
+      def load(type, directory: self.directory)
+        path = path(type, directory:)
+        File.exist?(path) ? parse(type, File.read(path), source: path) : new(type)
+      end
+
+      # The ID and key of each record in the data files.
+      #
+      # @param type [String] One of {TYPES}.
+      # @param data_path [String] The data directory.
+      # @return [Array<Array(Integer, String)>, Array<Array(String, String)>]
+      def records_in_data(type, data_path: ProductTaxonomy.data_path)
+        paths = if type == "categories"
+          Dir[File.join(data_path, "categories", "*.yml")].sort
+        else
+          [File.join(data_path, DATA_FILES.fetch(type))]
+        end
+        records_in_yaml(type, paths.map { File.read(_1) })
+      end
+
+      # The ID and key of each record in the contents of a type's data files.
+      #
+      # @param type [String] One of {TYPES}.
+      # @param texts [Array<String>] The contents of the data files.
+      # @return [Array<Array(Integer, String)>, Array<Array(String, String)>]
+      def records_in_yaml(type, texts)
+        texts.flat_map do |text|
+          records = YAML.safe_load(text) || []
+          records = records.fetch("base_attributes") if type == "attributes"
+          records.map { |record| [record.fetch("id"), record.fetch(KEY_FIELDS.fetch(type))] }
+        end
+      end
 
       # @param type [String] One of {TYPES}.
       # @param text [String] The contents of a ledger file.
@@ -107,7 +159,65 @@ module ProductTaxonomy
     def add(id, key, introduced_in)
       raise ArgumentError, "#{type} ID #{id} is already in the ID ledger" if include?(id)
 
+      @max_id = @highest_child_numbers = nil
       @lines[id] = Line.new(id, checked_key(key), introduced_in)
+    end
+
+    # @return [Integer] The highest ID in a ledger of integer IDs, or 0 if it is empty.
+    def max_id = @max_id ||= ids.max || 0
+
+    # @param parent_id [String] The ID of a category.
+    # @return [Integer] The highest number that a child of the category has in the ledger, e.g. 5 for `aa-1-5`, or 0.
+    def highest_child_number(parent_id) = highest_child_numbers.fetch(parent_id, 0)
+
+    # The ID for a new record with an integer ID: one above every ID in the ledger and in the data, so that the ID of a
+    # removed record is never handed out again.
+    #
+    # @param live_ids [Array<Integer>] The IDs in the data.
+    # @return [Integer]
+    def next_id(live_ids) = [max_id, live_ids.max || 0].max + 1
+
+    # The ID for a new child of a category: one above every child ID of the category in the ledger and in the data.
+    #
+    # @param parent_id [String] The ID of the category.
+    # @param live_child_ids [Array<String>] The IDs of the category's children in the data.
+    # @return [String]
+    def next_child_id(parent_id, live_child_ids)
+      highest = [highest_child_number(parent_id), *live_child_ids.map { child_number(_1) }].max
+      "#{parent_id}-#{highest + 1}"
+    end
+
+    # Whether an ID that the ledger does not list may be given to a new record. It must be above every ID in the
+    # ledger, or for a category, above every child of its parent: an ID in a gap may have been used before. A new
+    # top-level category only needs an ID that is not in the ledger.
+    #
+    # @param id [Integer, String]
+    def assignable?(id)
+      return id > max_id unless categories?
+
+      parent_id, _, number = id.rpartition("-")
+      parent_id.empty? ? !include?(id) : number.to_i > highest_child_number(parent_id)
+    end
+
+    # Add a line for each record that the ledger is missing, and update the key of each record that was renamed. The
+    # lines of IDs that are not in the data stay as they are, so removed IDs stay taken.
+    #
+    # @param records [Array<Array(Integer, String)>, Array<Array(String, String)>] The ID and key of each record in
+    #   the data, as returned by {.records_in_data}.
+    # @param introduced_in [String] The version to record for new lines.
+    # @return [Array(Integer, Integer)] The number of lines added, and the number of keys updated.
+    def sync(records, introduced_in)
+      added = renamed = 0
+      records.each do |id, key|
+        if (line = self[id]).nil?
+          add(id, key, introduced_in)
+          added += 1
+        elsif line.key != key
+          line.key = checked_key(key)
+          renamed += 1
+        end
+      end
+      [added, renamed]
     end
 
     # The contents of the ledger file. Integer IDs are sorted numerically, and category IDs segment by segment, so
@@ -130,6 +240,15 @@ module ProductTaxonomy
     def categories? = type == "categories"
 
     def category_sort_key(id) = id.split("-").then { |letters, *numbers| [letters, *numbers.map(&:to_i)] }
+
+    def child_number(id) = id.rpartition("-").last.to_i
+
+    def highest_child_numbers
+      @highest_child_numbers ||= ids.each_with_object({}) do |id, highest|
+        parent_id = id.rpartition("-").first
+        highest[parent_id] = [highest.fetch(parent_id, 0), child_number(id)].max unless parent_id.empty?
+      end
+    end
 
     def checked_key(key)
       return key if self.class.valid_key?(key)

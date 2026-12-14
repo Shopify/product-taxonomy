@@ -204,6 +204,30 @@ module ProductTaxonomy
       ).execute
     end
 
+    test "execute gives the new attribute and values IDs above every ID in the ID ledgers, and records them there" do
+      stub_commands
+      write_id_ledger("attributes", "1\tcolor\t2024-07\n4\tremoved_attribute\t2024-07\n")
+      write_id_ledger("values", "1\tcolor__black\t2024-07\n9\tremoved_attribute__value\t2024-07\n")
+
+      AddAttributeCommand.new(name: "Size", description: "Product size information", values: "Small, Large").execute
+
+      assert_equal 5, Attribute.find_by(friendly_id: "size").id
+      assert_equal "5\tsize\t2027-01-unstable\n", File.readlines(IdLedger.path("attributes")).last
+      assert_equal ["10\tsize__small\t2027-01-unstable\n", "11\tsize__large\t2027-01-unstable\n"],
+        File.readlines(IdLedger.path("values")).last(2)
+    end
+
+    test "execute records nothing in the ID ledgers for an extended attribute, which has no ID" do
+      stub_commands
+
+      AddAttributeCommand.new(
+        name: "Shoe color",
+        description: "Color of the shoe",
+        base_attribute_friendly_id: "color",
+      ).execute
+
+      assert_empty Dir.children(IdLedger.directory)
+    end
     private
 
     def stub_commands

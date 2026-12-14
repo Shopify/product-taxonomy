@@ -24,12 +24,13 @@ module ProductTaxonomy
 
       friendly_id = IdentifierFormatter.format_friendly_id("#{@attribute.friendly_id}__#{@name}")
       value = Value.create_validate_and_add!(
-        id: Value.next_id,
+        id: Value.next_id(id_ledger("values")),
         name: @name,
         friendly_id:,
         handle: IdentifierFormatter.format_handle(friendly_id),
       )
       @attribute.add_value(value)
+      record_id("values", value.id, value.friendly_id)
 
       logger.info("Created value `#{value.name}` for attribute `#{@attribute.name}`")
     end
@@ -37,6 +38,7 @@ module ProductTaxonomy
     def update_data_files!
       DumpAttributesCommand.new(options).execute
       DumpValuesCommand.new(options).execute
+      write_id_ledgers
       SyncEnLocalizationsCommand.new(targets: "values").execute
       GenerateDocsCommand.new({}).execute
 

@@ -138,6 +138,16 @@ module ProductTaxonomy
       assert_not_nil Value.find_by(friendly_id: "color__green")
     end
 
+    test "execute gives the new value an ID above every ID in the ID ledger, and records it there" do
+      stub_commands
+      write_id_ledger("values", "1\tcolor__black\t2024-07\n7\tcolor__removed\t2024-10\n")
+
+      AddValueCommand.new(name: "Blue", attribute_friendly_id: "color").execute
+
+      assert_equal 8, Value.find_by(friendly_id: "color__blue").id
+      assert_equal "id\tkey\tintroduced_in\n1\tcolor__black\t2024-07\n7\tcolor__removed\t2024-10\n" \
+        "8\tcolor__blue\t2027-01-unstable\n", File.read(IdLedger.path("values"))
+    end
     private
 
     def stub_commands

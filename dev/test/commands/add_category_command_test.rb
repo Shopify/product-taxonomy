@@ -169,6 +169,39 @@ module ProductTaxonomy
       assert_not_nil Category.find_by(id: "aa-3")
     end
 
+    test "execute gives the new category an ID above every child its parent had in the ID ledger, and records it" do
+      stub_commands
+      write_id_ledger("categories", "aa\tRoot Category\t2024-07\naa-1\tChild Category\t2024-07\naa-4\tRemoved\t2024-07\n")
+
+      AddCategoryCommand.new(name: "New Category", parent_id: "aa").execute
+
+      assert_not_nil Category.find_by(id: "aa-5")
+      assert_equal "aa-5\tNew Category\t2027-01-unstable\n", File.readlines(IdLedger.path("categories")).last
+    end
+
+    test "execute refuses an --id that a removed category had, or that is not above the parent's highest child" do
+      stub_commands
+      write_id_ledger("categories", "aa\tRoot Category\t2024-07\naa-1\tChild Category\t2024-07\naa-4\tRemoved\t2024-07\n")
+
+      error = assert_raises(RuntimeError) { AddCategoryCommand.new(name: "Other", parent_id: "aa", id: "aa-4").execute }
+      assert_equal "Category ID aa-4 was used by `Removed`, and IDs are never reused. Leave out --id to use aa-5.",
+        error.message
+
+      error = assert_raises(RuntimeError) { AddCategoryCommand.new(name: "Other", parent_id: "aa", id: "aa-3").execute }
+      assert_equal "Category ID aa-3 is not above aa-4, the highest ID that a child of aa has had, and IDs are never " \
+        "reused. Leave out --id to use aa-5.", error.message
+      assert_nil Category.find_by(id: "aa-3")
+    end
+
+    test "execute lets a removed category come back with its old ID" do
+      stub_commands
+      write_id_ledger("categories", "aa\tRoot Category\t2024-07\naa-1\tChild Category\t2024-07\naa-4\tRemoved\t2024-07\n")
+
+      AddCategoryCommand.new(name: "Removed", parent_id: "aa", id: "aa-4").execute
+
+      assert_not_nil Category.find_by(id: "aa-4")
+      assert_equal 3, IdLedger.load("categories").size
+    end
     private
 
     def stub_commands

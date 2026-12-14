@@ -106,5 +106,94 @@ module ProductTaxonomy
       assert_equal ledger.to_tsv, File.read(IdLedger.path("return_reasons"))
       assert_equal "1\tunknown\t2026-02\n", File.readlines(IdLedger.path("return_reasons"))[1]
     end
+
+    test "load reads the type's file, and an empty ledger when there is none" do
+      assert_equal 0, IdLedger.load("values").size
+
+      File.write(IdLedger.path("values"), "id\tkey\tintroduced_in\n7\tcolor__red\t2024-07\n")
+
+      assert_equal IdLedger::Line.new(7, "color__red", "2024-07"), IdLedger.load("values")[7]
+    end
+
+    test "current_version reads the VERSION file next to the data" do
+      IdLedger.unstub(:current_version)
+
+      assert_equal File.read(File.expand_path("../VERSION", ProductTaxonomy.data_path)).strip, IdLedger.current_version
+    end
+
+    test "records_in_data reads the ID and key of every record of a type" do
+      data_path = Dir.mktmpdir
+      FileUtils.mkdir_p(File.join(data_path, "categories"))
+      File.write(File.join(data_path, "values.yml"), "- id: 2\n  name: Blue\n  friendly_id: color__blue\n")
+      File.write(File.join(data_path, "attributes.yml"), "base_attributes:\n- id: 1\n  friendly_id: color\n" \
+        "extended_attributes:\n- friendly_id: shoe_color\n")
+      File.write(File.join(data_path, "categories", "ab.yml"), "- id: ab\n  name: B\n  children: [ab-1]\n")
+      File.write(File.join(data_path, "categories", "aa.yml"), "- id: aa\n  name: A\n- id: aa-1\n  name: A 1\n")
+      File.write(File.join(data_path, "disclosures.yml"), "- id: 3\n  public_id: choking_hazard\n")
+
+      assert_equal [[2, "color__blue"]], IdLedger.records_in_data("values", data_path:)
+      assert_equal [[1, "color"]], IdLedger.records_in_data("attributes", data_path:)
+      assert_equal [["aa", "A"], ["aa-1", "A 1"], ["ab", "B"]], IdLedger.records_in_data("categories", data_path:)
+      assert_equal [[3, "choking_hazard"]], IdLedger.records_in_data("disclosures", data_path:)
+    ensure
+      FileUtils.remove_entry(data_path)
+    end
+
+    test "next_id is above every ID in the ledger and in the data" do
+      ledger = ledger_with("values", [1, 2, 9])
+
+      assert_equal 10, ledger.next_id([1, 2])
+      assert_equal 13, ledger.next_id([1, 12])
+      assert_equal 1, IdLedger.new("values").next_id([])
+    end
+
+    test "next_child_id is above every child of the parent in the ledger and in the data" do
+      ledger = ledger_with("categories", ["aa", "aa-1", "aa-1-1", "aa-1-5", "aa-1-5-9", "aa-2"])
+
+      assert_equal "aa-1-6", ledger.next_child_id("aa-1", ["aa-1-1"])
+      assert_equal "aa-1-8", ledger.next_child_id("aa-1", ["aa-1-1", "aa-1-7"])
+      assert_equal "aa-3", ledger.next_child_id("aa", ["aa-1"])
+      assert_equal "aa-2-1", ledger.next_child_id("aa-2", [])
+    end
+
+    test "assignable? accepts only IDs above the ledger's, or above the parent's children for categories" do
+      values = ledger_with("values", [1, 5])
+      categories = ledger_with("categories", ["aa", "aa-1", "aa-1-1", "aa-1-4"])
+
+      assert values.assignable?(6)
+      assert_not values.assignable?(5)
+      assert_not values.assignable?(3)
+      assert categories.assignable?("aa-1-5")
+      assert_not categories.assignable?("aa-1-2")
+      assert categories.assignable?("aa-2")
+      assert categories.assignable?("aa-1-4-1")
+      assert categories.assignable?("ab")
+      assert_not categories.assignable?("aa")
+    end
+
+    test "sync adds missing records, updates renamed ones and leaves the lines of removed IDs alone" do
+      ledger = IdLedger.parse("values", "id\tkey\tintroduced_in\n1\tcolor__black\t2024-07\n2\tcolor__red\t2024-07\n" \
+        "3\tcolor__navy\t2024-10\n", source: "x")
+
+      added, renamed = ledger.sync([[1, "color__black"], [3, "color__dark_blue"], [4, "color__gold"]], "2027-01-unstable")
+
+      assert_equal [1, 1], [added, renamed]
+      assert_equal "id\tkey\tintroduced_in\n1\tcolor__black\t2024-07\n2\tcolor__red\t2024-07\n" \
+        "3\tcolor__dark_blue\t2024-10\n4\tcolor__gold\t2027-01-unstable\n", ledger.to_tsv
+    end
+
+    test "the allocators of every record type take IDs above the ledger's" do
+      { Value => "values", Attribute => "attributes", ReturnReason => "return_reasons", Disclosure => "disclosures" }
+        .each { |model, type| assert_equal 8, model.next_id(ledger_with(type, [7])), model.name }
+
+      write_id_ledger("categories", "aa\tA\t2024-07\naa-3\tA 3\t2024-07\n")
+
+      assert_equal "aa-4", Category.new(id: "aa", name: "A").next_child_id
+    end
+    private
+
+    def ledger_with(type, ids)
+      IdLedger.new(type).tap { |ledger| ids.each { ledger.add(_1, "record_#{_1}", "2024-07") } }
+    end
   end
 end
