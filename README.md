@@ -19,6 +19,7 @@
 - [🧭 Getting started](#-getting-started)
   - [🧩 1. Integrators: How to integrate with the taxonomy](#-1-integrators-how-to-integrate-with-the-taxonomy)
     - [🗺️ Mapping to other taxonomies](#️-mapping-to-other-taxonomies)
+    - [🔢 ID stability](#-id-stability)
   - [🧑🏼‍🏫 2. Taxonomists: How to make changes to the taxonomy](#-2-taxonomists-how-to-make-changes-to-the-taxonomy)
   - [👩🏼‍💻 3. Developers: How to evolve the system](#-3-developers-how-to-evolve-the-system)
     - [🛠️ Setup and dependencies](#️-setup-and-dependencies)
@@ -68,6 +69,12 @@ We offer `txt` and `json` formats to make it easy to integrate with your systems
 
 To make it easier to integrate with the taxonomy, we have also included a set of data called _mappings_. These are rules that can be used to convert between categories and attributes in the Shopify taxonomy to categories and attributes of another taxonomy. For more on mappings see documentaton in the [integrations](./data/integrations/README.md) directory.
 
+#### 🔢 ID stability
+
+IDs are permanent; removed and withdrawn IDs are never reused. Once a category, attribute, value, return reason or disclosure ID is published, it never refers to anything else. A record may be removed, and may come back with its old ID, but its ID never moves to a different record. This includes the IDs of the withdrawn 2026-10 and 2026-11 releases.
+
+[`data/ids/`](./data/ids) lists every ID that was ever public, in one file per record type. Each line holds the ID, the key of its record (its friendly ID, or the name of a category, or the public ID of a disclosure) and the version it first appeared in, such as `2026-10`, or `2027-01-unstable` for an ID added while 2027-01 was in development. Lines are never removed.
+
 ### 🧑🏼‍🏫 2. Taxonomists: How to make changes to the taxonomy
 
 Submit a [taxonomy tree change request](https://github.com/Shopify/product-taxonomy/issues/new?template=1-taxonomy-tree-requests.yml) to give us insight and evolve the taxonomy. This is the simplest way to effect change.
@@ -81,6 +88,8 @@ cd dev
 bundle install
 bin/product_taxonomy dist
 ```
+
+New records take IDs above every ID in [`data/ids/`](./data/ids), so that no ID comes back with a new meaning. The `add_*` commands of `bin/product_taxonomy` pick these IDs and record them for you. If you add or rename records by editing the data files, run `bin/product_taxonomy sync_id_ledger` to update `data/ids/`. CI checks that every record has its line there, that no line is removed, and that no ID takes a new meaning.
 
 #### 🌐 Localization to other languages
 
@@ -113,6 +122,8 @@ bin/product_taxonomy dist     # build the dist files
 bin/product_taxonomy docs     # build the documentation files
 bin/product_taxonomy release  # generate a release
 bin/generate_changelog --base /path/to/base --head /path/to/head  # draft a changelog
+bin/product_taxonomy sync_id_ledger   # record new and renamed records in data/ids/
+bin/product_taxonomy check_id_ledger --base origin/main  # check data/ids/ against main, as CI does
 
 # Development tasks (via Rake)
 bundle exec rake test              # run all tests
@@ -136,6 +147,7 @@ bundle exec rake schema:vet_dist   # validate distribution schemas only
 │   ├── attributes.yml       # source-of-truth for attributes
 │   ├── return_reasons.yml   # source-of-truth for return reasons
 │   ├── categories           # source-of-truth for categories
+│   ├── ids                  # every ID ever published; lines are never removed
 │   ├── integrations         # integrations and mappings between taxonomies
 │   ├── localizations        # localizations for categories, attributes, values, and return reasons
 │   └── values.yml           # source-of-truth for values

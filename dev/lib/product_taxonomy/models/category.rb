@@ -288,14 +288,12 @@ module ProductTaxonomy
       "#{id}_#{IdentifierFormatter.format_friendly_id(name)}"
     end
 
-    # The next child ID for the category
+    # The next child ID for the category: one above every child ID of the category in the data and in the ID ledger, so
+    # that the ID of a removed category is never handed out again.
     #
+    # @param id_ledger [IdLedger] The categories ID ledger.
     # @return [String]
-    def next_child_id
-      largest_child_id = children.map { _1.id.split("-").last.to_i }.max || 0
-
-      "#{id}-#{largest_child_id + 1}"
-    end
+    def next_child_id(id_ledger = IdLedger.load("categories")) = id_ledger.next_child_id(id, children.map(&:id))
 
     private
 

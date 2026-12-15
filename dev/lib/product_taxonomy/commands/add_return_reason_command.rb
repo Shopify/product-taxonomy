@@ -18,17 +18,19 @@ module ProductTaxonomy
 
     def create_return_reason!
       @return_reason = ReturnReason.create_validate_and_add!(
-        id: ReturnReason.next_id,
+        id: ReturnReason.next_id(id_ledger("return_reasons")),
         name: @name,
         description: @description,
         friendly_id:,
         handle:,
       )
+      record_id("return_reasons", @return_reason.id, @return_reason.friendly_id)
       logger.info("Created return reason `#{@return_reason.name}` with friendly_id=`#{@return_reason.friendly_id}`")
     end
 
     def update_data_files!
       DumpReturnReasonsCommand.new({}).execute
+      write_id_ledgers
       SyncEnLocalizationsCommand.new(targets: "return_reasons").execute
       GenerateDocsCommand.new({}).execute
     end

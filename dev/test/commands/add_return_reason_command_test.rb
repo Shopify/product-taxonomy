@@ -133,6 +133,15 @@ module ProductTaxonomy
       assert_equal "items-quality-appearance-not-good", new_return_reason.handle
     end
 
+    test "execute gives the new return reason an ID above every ID in the ID ledger, and records it there" do
+      stub_commands
+      write_id_ledger("return_reasons", "1\tdefective_or_doesnt_work\t2026-02\n3\tremoved_reason\t2026-02\n")
+
+      AddReturnReasonCommand.new(name: "Wrong Size or Fit", description: "Item doesn't fit").execute
+
+      assert_equal 4, ReturnReason.find_by(friendly_id: "wrong_size_or_fit").id
+      assert_equal "4\twrong_size_or_fit\t2027-01-unstable\n", File.readlines(IdLedger.path("return_reasons")).last
+    end
     private
 
     def stub_commands

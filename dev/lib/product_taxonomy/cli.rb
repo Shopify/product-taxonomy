@@ -22,6 +22,8 @@ require_relative "commands/dump_return_reasons_command"
 require_relative "commands/dump_disclosures_command"
 require_relative "commands/add_return_reason_command"
 require_relative "commands/add_return_reasons_to_categories_command"
+require_relative "commands/sync_id_ledger_command"
+require_relative "commands/check_id_ledger_command"
 
 module ProductTaxonomy
   class Cli < Thor
@@ -155,6 +157,17 @@ module ProductTaxonomy
     desc "dump_disclosures", "Dump disclosures to YAML file"
     def dump_disclosures
       DumpDisclosuresCommand.new(options).run
+    end
+
+    desc "sync_id_ledger", "Add new records to the ID ledger in data/ids/, and update the keys of renamed records"
+    def sync_id_ledger
+      SyncIdLedgerCommand.new(options).run
+    end
+
+    desc "check_id_ledger", "Check that no ID in data/ids/ was removed or given a new meaning since a base revision"
+    option :base, type: :string, default: "HEAD^1", desc: "The revision to compare with"
+    def check_id_ledger
+      CheckIdLedgerCommand.new(options).run
     end
 
     desc "add_return_reasons_to_categories RETURN_REASON_FRIENDLY_IDS CATEGORY_IDS",

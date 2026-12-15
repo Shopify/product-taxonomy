@@ -55,10 +55,12 @@ module ProductTaxonomy
         @global ||= GLOBAL_FRIENDLY_IDS.filter_map { |friendly_id| find_by(friendly_id:) }.freeze
       end
 
-      # Get the next ID for a newly created return reason.
+      # Get the next ID for a newly created return reason: one above every return reason ID in the data and in the
+      # ID ledger, so that the ID of a removed return reason is never handed out again.
       #
+      # @param id_ledger [IdLedger] The return_reasons ID ledger.
       # @return [Integer] The next ID.
-      def next_id = (all.max_by(&:id)&.id || 0) + 1
+      def next_id(id_ledger = IdLedger.load("return_reasons")) = id_ledger.next_id(all.map(&:id))
 
       private
 

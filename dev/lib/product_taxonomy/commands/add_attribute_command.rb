@@ -26,13 +26,14 @@ module ProductTaxonomy
       raise "Values must be provided when creating a base attribute" if value_names.empty?
 
       @attribute = Attribute.create_validate_and_add!(
-        id: Attribute.next_id,
+        id: Attribute.next_id(id_ledger("attributes")),
         name: @name,
         description: @description,
         friendly_id:,
         handle:,
         values: find_or_create_values,
       )
+      record_id("attributes", @attribute.id, @attribute.friendly_id)
       logger.info("Created base attribute `#{@attribute.name}` with friendly_id=`#{@attribute.friendly_id}`")
     end
 
@@ -52,6 +53,7 @@ module ProductTaxonomy
     def update_data_files!
       DumpAttributesCommand.new({}).execute
       DumpValuesCommand.new({}).execute
+      write_id_ledgers
       SyncEnLocalizationsCommand.new(targets: "attributes,values").execute
       GenerateDocsCommand.new({}).execute
     end
@@ -74,12 +76,14 @@ module ProductTaxonomy
         existing_value = Value.find_by(friendly_id: value_friendly_id)
         next existing_value if existing_value
 
-        Value.create_validate_and_add!(
-          id: Value.next_id,
+        value = Value.create_validate_and_add!(
+          id: Value.next_id(id_ledger("values")),
           name: value_name,
           friendly_id: value_friendly_id,
           handle: IdentifierFormatter.format_handle(value_friendly_id),
         )
+        record_id("values", value.id, value.friendly_id)
+        value
       end
     end
   end

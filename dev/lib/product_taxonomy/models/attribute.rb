@@ -43,10 +43,12 @@ module ProductTaxonomy
         all.reject(&:extended?).sort_by(&:name)
       end
 
-      # Get the next ID for a newly created attribute.
+      # Get the next ID for a newly created attribute: one above every attribute ID in the data and in the ID ledger, so
+      # that the ID of a removed attribute is never handed out again.
       #
+      # @param id_ledger [IdLedger] The attributes ID ledger.
       # @return [Integer] The next ID.
-      def next_id = (all.max_by(&:id)&.id || 0) + 1
+      def next_id(id_ledger = IdLedger.load("attributes")) = id_ledger.next_id(all.map(&:id))
 
       private
 

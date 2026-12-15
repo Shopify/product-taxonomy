@@ -63,10 +63,12 @@ module ProductTaxonomy
         end
       end
 
-      # Get the next ID for a newly created value.
+      # Get the next ID for a newly created value: one above every value ID in the data and in the ID ledger, so
+      # that the ID of a removed value is never handed out again.
       #
+      # @param id_ledger [IdLedger] The values ID ledger.
       # @return [Integer] The next ID.
-      def next_id = (all.max_by(&:id)&.id || 0) + 1
+      def next_id(id_ledger = IdLedger.load("values")) = id_ledger.next_id(all.map(&:id))
     end
 
     # Validations that run when the value is created

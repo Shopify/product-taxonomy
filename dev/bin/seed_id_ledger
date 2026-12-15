@@ -1,0 +1,163 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Seeds the ID ledger in data/ids/ with every ID that was ever public: the IDs in the data of every tag and of every
+# commit on the first-parent history of the main branch, whose data and dist/ files were all public.
+#
+# Each ID gets the key it had in the last of those commits that contains it, which is the main branch's tip for
+# records that still exist. It also gets the VERSION of the first release that contained it, where a release is a tag
+# whose VERSION is not an unstable version. IDs that never reached a release get the VERSION of the first commit that
+# contained them. Commits are ordered by committer date.
+#
+# The output depends only on the tags and on MAIN_REF. The ledger was seeded with this script once; since then, the
+# add commands and `bin/product_taxonomy sync_id_ledger` keep it up to date. Run from dev/:
+#
+#   bin/seed_id_ledger [MAIN_REF]   # MAIN_REF defaults to origin/main
+
+require "bundler/setup"
+require "open3"
+require "yaml"
+require_relative "../lib/product_taxonomy"
+
+module ProductTaxonomy
+  class IdLedgerSeed
+    REPO_ROOT = File.expand_path("../..", __dir__)
+    # Every file that has held records. Until 2024-03-25, values were listed under their attributes in
+    # data/attributes/attributes.yml.
+    DATA_PATHS = [
+      "data/values.yml",
+      "data/attributes.yml",
+      "data/attributes/attributes.yml",
+      "data/categories",
+      "data/return_reasons.yml",
+      "data/disclosures.yml",
+    ].freeze
+
+    # A commit to read the data of. `first_order` sorts releases before every other commit, and `last_order` sorts the
+    # main branch's tip after every other commit.
+    Commit = Struct.new(:sha, :first_order, :last_order)
+
+    def initialize(main_ref)
+      @main_ref = main_ref
+      @first = Hash.new { |hash, type| hash[type] = {} } # type => id => Commit
+      @last = Hash.new { |hash, type| hash[type] = {} } # type => id => [order, path, key]
+      @versions = {}
+    end
+
+    def run
+      files = data_files
+      warn("Reading #{files.size} versions of the data files")
+      each_blob(files.keys) do |sha, text|
+        files[sha].each do |path, (first, last)|
+          records(path, text).each { |type, id, key| record(type, id, first, [last.last_order, path, key]) }
+        end
+      end
+      write_ledgers
+    end
+
+    private
+
+    # Every tag, and every commit on the first-parent history of the main ref.
+    def commits
+      main = git("rev-list", "--first-parent", @main_ref).split
+      tags = git("tag", "--list").split.map { |tag| git("rev-parse", "refs/tags/#{tag}^{commit}").strip }
+      times = git("show", "--no-patch", "--format=%H %ct", *(main | tags)).split("\n").to_h(&:split)
+      (main | tags).map do |sha|
+        time = Integer(times.fetch(sha))
+        release = tags.include?(sha) && !version(sha).end_with?("-unstable")
+        Commit.new(sha, [release ? 0 : 1, time, sha], [sha == main.first ? 1 : 0, time, sha])
+      end
+    end
+
+    # Each version of each data file, with the first and the last commit that contain it: blob => path => [first,
+    # last]. Categories are split across many files, so all of their files count as one path.
+    def data_files
+      commits.each_with_object({}) do |commit, files|
+        git("ls-tree", "-r", commit.sha, "--", *DATA_PATHS).each_line do |line|
+          info, path = line.chomp.split("\t")
+          path = "data/categories" if path.start_with?("data/categories/")
+          versions = (files[info.split.last] ||= {})
+          first, last = versions[path]
+          versions[path] = [[first, commit].compact.min_by(&:first_order), [last, commit].compact.max_by(&:last_order)]
+        end
+      end
+    end
+
+    # [type, id, key] for each record in a data file, in every format the data has had.
+    def records(path, text)
+      data = YAML.safe_load(text)
+      case path
+      when "data/values.yml" then keyed("values", data, "friendly_id")
+      when "data/attributes.yml"
+        keyed("attributes", data.is_a?(Hash) ? data.fetch("base_attributes") : data, "friendly_id")
+      when "data/attributes/attributes.yml" then early_attribute_records(data)
+      when "data/categories" then keyed("categories", data, "name")
+      when "data/return_reasons.yml" then keyed("return_reasons", data, "friendly_id")
+      # Disclosures had no numeric IDs until 2026-08-20.
+      when "data/disclosures.yml" then keyed("disclosures", data.select { _1.key?("id") }, "public_id")
+      end
+    end
+
+    def keyed(type, items, key_field) = items.map { |item| [type, item.fetch("id"), item.fetch(key_field)] }
+
+    # Early attributes had no friendly ID, and neither did the values they listed, so they are keyed by the friendly
+    # ID that the add commands derive from their names. The first value IDs were scoped to their attribute ("1-1"),
+    # so they can never collide with integer IDs and are left out.
+    def early_attribute_records(attributes)
+      attributes.flat_map do |attribute|
+        friendly_id = attribute["friendly_id"] || IdentifierFormatter.format_friendly_id(attribute.fetch("name"))
+        values = attribute.fetch("values").filter_map do |value|
+          next unless value.fetch("id").is_a?(Integer)
+
+          ["values", value.fetch("id"), IdentifierFormatter.format_friendly_id("#{friendly_id}__#{value.fetch("name")}")]
+        end
+        [["attributes", attribute.fetch("id"), friendly_id], *values]
+      end
+    end
+
+    # Keep the first commit that contains the ID, and its key in the last one.
+    def record(type, id, first, last)
+      known = @first[type][id]
+      @first[type][id] = first if known.nil? || (first.first_order <=> known.first_order).negative?
+      @last[type][id] = last if @last[type][id].nil? || (last <=> @last[type][id]).positive?
+    end
+
+    def write_ledgers
+      IdLedger::TYPES.each do |type|
+        ledger = IdLedger.new(type)
+        @last[type].each { |id, (_order, _path, key)| ledger.add(id, key, version(@first[type][id].sha)) }
+        ledger.write
+        warn("Wrote #{ledger.size} IDs to #{IdLedger.path(type)}")
+      end
+    end
+
+    def version(sha)
+      @versions[sha] ||= git("show", "#{sha}:VERSION").strip
+    end
+
+    def each_blob(shas)
+      Open3.popen2("git", "cat-file", "--batch", chdir: REPO_ROOT) do |input, output, wait_thread|
+        writer = Thread.new do
+          shas.each { |sha| input.puts(sha) }
+          input.close
+        end
+        shas.size.times do
+          sha, _type, size = output.gets.split
+          yield sha, output.read(Integer(size)).force_encoding(Encoding::UTF_8)
+          output.read(1)
+        end
+        writer.join
+        raise "git cat-file failed" unless wait_thread.value.success?
+      end
+    end
+
+    def git(*args)
+      stdout, stderr, status = Open3.capture3("git", *args, chdir: REPO_ROOT)
+      raise "git #{args.join(" ")} failed: #{stderr}" unless status.success?
+
+      stdout
+    end
+  end
+end
+
+ProductTaxonomy::IdLedgerSeed.new(ARGV.fetch(0, "origin/main")).run

@@ -60,10 +60,12 @@ module ProductTaxonomy
         @hashed_models = nil
       end
 
-      # Get the next ID for a newly created disclosure.
+      # Get the next ID for a newly created disclosure: one above every disclosure ID in the data and in the ID
+      # ledger, so that the ID of a removed disclosure is never handed out again.
       #
+      # @param id_ledger [IdLedger] The disclosures ID ledger.
       # @return [Integer] The next ID.
-      def next_id = (all.max_by(&:id)&.id || 0) + 1
+      def next_id(id_ledger = IdLedger.load("disclosures")) = id_ledger.next_id(all.map(&:id))
 
       private
 

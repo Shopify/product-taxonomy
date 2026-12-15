@@ -46,6 +46,23 @@ module ProductTaxonomy
       File.expand_path("../VERSION", ProductTaxonomy.data_path)
     end
 
+    # The ID ledger of a type, loaded once per command so that every ID the command assigns is recorded in it.
+    #
+    # @param type [String] One of {IdLedger::TYPES}.
+    # @return [IdLedger]
+    def id_ledger(type)
+      (@id_ledgers ||= {})[type] ||= IdLedger.load(type)
+    end
+
+    # Record a newly assigned ID in its ledger, with the current VERSION. {#write_id_ledgers} saves it.
+    def record_id(type, id, key)
+      id_ledger(type).add(id, key, IdLedger.current_version)
+    end
+
+    def write_id_ledgers
+      @id_ledgers&.each_value(&:write)
+    end
+
     def locales_defined_in_data_path
       glob = Dir.glob(File.expand_path("localizations/categories/*.yml", ProductTaxonomy.data_path))
       glob.map { File.basename(_1, ".yml") }
